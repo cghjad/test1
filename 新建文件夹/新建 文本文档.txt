@@ -1,0 +1,492 @@
+
+
+
+
+
+import { useState } from "react";
+
+// ===== Color Palette =====
+const C = {
+  primary: "#1a56db",
+  primaryLight: "#e8effc",
+  primaryDark: "#0f3a8e",
+  bg: "#f5f7fa",
+  white: "#ffffff",
+  text: "#1f2937",
+  textSecondary: "#6b7280",
+  border: "#e5e7eb",
+  success: "#059669",
+  warning: "#d97706",
+  danger: "#dc2626",
+  dangerBg: "#fef2f2",
+  successBg: "#ecfdf5",
+  warningBg: "#fffbeb",
+};
+
+// ===== Mock Data =====
+const mockMessages = [
+  { id: 1, role: "user", content: "200万的变压器采购需要走什么流程？", time: "14:20" },
+  { id: 2, role: "assistant", content: "根据《电力物资采购管理办法》，200万元以上的变压器采购需要采用**公开招标**方式，具体流程如下：\n\n**1. 需求发布阶段**\n由采购部门编制采购需求书，明确技术参数（容量、电压等级、损耗标准等）、交货时间、质保要求等。\n\n**2. 审批流程**\n需经过：部门负责人审批 → 财务部审核预算 → 分管领导审批（200万以上需总经理审批）\n\n**3. 寻源招标**\n在平台发布招标公告，公告期不少于20个工作日，接受供应商投标。\n\n**4. 评标与定标**\n组织评标委员会，按技术标（60%）+ 商务标（40%）综合评分。\n\n**5. 签约与履约**\n中标公示5个工作日后签订合同，按合同约定交货、验收。", intent: "采购咨询 / 规则政策 / 审批流程", latency: "1.2s", time: "14:20", knowledgeHits: 3, evaluation: null },
+  { id: 3, role: "user", content: "审批大概需要多长时间？", time: "14:21" },
+  { id: 4, role: "assistant", content: "根据平台规则，各级审批的时效要求如下：\n\n- **部门负责人审批**：3个工作日内\n- **财务部审核**：2个工作日内\n- **分管领导/总经理审批**：5个工作日内\n\n整个审批流程正常需要 **7-10个工作日**。如果超时未审批，系统会自动发送催办提醒。您可以在平台的「审批管理」模块查看实时审批进度。", intent: "采购咨询 / 流程操作 / 审批流程", latency: "0.8s", time: "14:21", knowledgeHits: 2, evaluation: "accurate" },
+];
+
+const mockSessions = [
+  { id: "s1", title: "变压器采购流程咨询", count: 8, time: "今天 14:20", preview: "200万的变压器采购需要走什么流程？", active: true },
+  { id: "s2", title: "供应商入驻资质要求", count: 5, time: "今天 10:15", preview: "电缆类供应商需要哪些资质？" },
+  { id: "s3", title: "寻源报价操作指南", count: 12, time: "昨天 16:30", preview: "如何发起一次寻源报价？" },
+  { id: "s4", title: "电子签章开通流程", count: 4, time: "7月18日", preview: "电子签章怎么开通？" },
+  { id: "s5", title: "延迟交货投诉处理", count: 6, time: "7月15日", preview: "供应商延迟交货怎么投诉？" },
+];
+
+const mockHotQuestions = [
+  { q: "采购审批流程及所需时间", count: 156, satisfaction: 92, intent: "审批流程" },
+  { q: "寻源报价操作步骤", count: 134, satisfaction: 88, intent: "寻源报价" },
+  { q: "供应商入驻所需资质材料", count: 121, satisfaction: 95, intent: "资质要求" },
+  { q: "不同金额对应的采购方式", count: 98, satisfaction: 90, intent: "规则政策" },
+  { q: "电子签章开通与使用", count: 87, satisfaction: 85, intent: "平台功能" },
+  { q: "框架协议维护注意事项", count: 76, satisfaction: 91, intent: "框架协议" },
+  { q: "订单物流查询方式", count: 65, satisfaction: 82, intent: "物流对接" },
+  { q: "质保期起算时间标准", count: 54, satisfaction: 94, intent: "质保期" },
+];
+
+// ===== Shared Components =====
+const Badge = ({ children, color = C.primary }) => (
+  <span style={{ display: "inline-block", padding: "2px 10px", borderRadius: 12, fontSize: 12, fontWeight: 500, background: color + "18", color }}>{children}</span>
+);
+
+const StatCard = ({ label, value, sub, color = C.primary, icon }) => (
+  <div style={{ background: C.white, borderRadius: 12, padding: "20px 24px", flex: 1, minWidth: 180, boxShadow: "0 1px 3px rgba(0,0,0,0.06)" }}>
+    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
+      <div>
+        <div style={{ fontSize: 13, color: C.textSecondary, marginBottom: 8 }}>{label}</div>
+        <div style={{ fontSize: 28, fontWeight: 700, color, lineHeight: 1 }}>{value}</div>
+        {sub && <div style={{ fontSize: 12, color: C.textSecondary, marginTop: 8 }}>{sub}</div>}
+      </div>
+      {icon && <div style={{ fontSize: 28, opacity: 0.15 }}>{icon}</div>}
+    </div>
+  </div>
+);
+
+const Tab = ({ label, active, onClick }) => (
+  <button onClick={onClick} style={{ padding: "8px 20px", border: "none", borderRadius: 8, cursor: "pointer", fontSize: 14, fontWeight: active ? 600 : 400, background: active ? C.primary : "transparent", color: active ? C.white : C.textSecondary, transition: "all 0.2s" }}>{label}</button>
+);
+
+// ===== Page 1: Chat Interface =====
+function ChatPage() {
+  const [input, setInput] = useState("");
+  const [activeSession, setActiveSession] = useState("s1");
+  const [showHistory, setShowHistory] = useState(true);
+  const [evalState, setEvalState] = useState({});
+
+  const quickQuestions = ["采购审批流程是什么？", "供应商如何入驻？", "寻源报价怎么操作？", "电子签章如何开通？"];
+
+  const handleEval = (msgId, rating) => {
+    setEvalState(prev => ({ ...prev, [msgId]: rating }));
+  };
+
+  return (
+    <div style={{ display: "flex", height: "100vh", background: C.bg, fontFamily: "-apple-system, 'Segoe UI', sans-serif" }}>
+      {/* Left Sidebar - Sessions */}
+      {showHistory && (
+        <div style={{ width: 280, background: C.white, borderRight: `1px solid ${C.border}`, display: "flex", flexDirection: "column" }}>
+          <div style={{ padding: "20px 16px 12px", borderBottom: `1px solid ${C.border}` }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 16 }}>
+              <div style={{ width: 36, height: 36, borderRadius: 10, background: `linear-gradient(135deg, ${C.primary}, ${C.primaryDark})`, display: "flex", alignItems: "center", justifyContent: "center", color: C.white, fontSize: 18, fontWeight: 700 }}>智</div>
+              <div>
+                <div style={{ fontWeight: 600, fontSize: 15 }}>智能采购助手</div>
+                <div style={{ fontSize: 12, color: C.success }}>● 在线</div>
+              </div>
+            </div>
+            <button style={{ width: "100%", padding: "10px 0", border: `1px solid ${C.primary}`, borderRadius: 8, background: C.primaryLight, color: C.primary, cursor: "pointer", fontSize: 14, fontWeight: 500 }}>+ 新建对话</button>
+          </div>
+          <div style={{ padding: "12px 8px", fontSize: 12, color: C.textSecondary, fontWeight: 500 }}>历史对话</div>
+          <div style={{ flex: 1, overflowY: "auto", padding: "0 8px" }}>
+            {mockSessions.map(s => (
+              <div key={s.id} onClick={() => setActiveSession(s.id)} style={{ padding: "12px", borderRadius: 8, cursor: "pointer", marginBottom: 4, background: s.id === activeSession ? C.primaryLight : "transparent", border: s.id === activeSession ? `1px solid ${C.primary}30` : "1px solid transparent" }}>
+                <div style={{ fontSize: 14, fontWeight: s.id === activeSession ? 600 : 400, color: C.text, marginBottom: 4, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{s.title}</div>
+                <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12, color: C.textSecondary }}>
+                  <span>{s.count} 条对话</span>
+                  <span>{s.time}</span>
+                </div>
+              </div>
+            ))}
+          </div>
+          <div style={{ padding: "12px 16px", borderTop: `1px solid ${C.border}`, display: "flex", alignItems: "center", gap: 10 }}>
+            <div style={{ width: 32, height: 32, borderRadius: "50%", background: "#dbeafe", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 14 }}>张</div>
+            <div>
+              <div style={{ fontSize: 13, fontWeight: 500 }}>张明 / 采购部</div>
+              <div style={{ fontSize: 11, color: C.textSecondary }}>国网电力有限公司</div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Main Chat Area */}
+      <div style={{ flex: 1, display: "flex", flexDirection: "column" }}>
+        {/* Header */}
+        <div style={{ padding: "12px 24px", background: C.white, borderBottom: `1px solid ${C.border}`, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+            <button onClick={() => setShowHistory(!showHistory)} style={{ border: "none", background: "none", cursor: "pointer", fontSize: 20, color: C.textSecondary }}>☰</button>
+            <div>
+              <div style={{ fontWeight: 600, fontSize: 15 }}>变压器采购流程咨询</div>
+              <div style={{ fontSize: 12, color: C.textSecondary }}>8 条对话 · 采购咨询 / 规则政策</div>
+            </div>
+          </div>
+          <div style={{ display: "flex", gap: 8 }}>
+            <button style={{ padding: "6px 14px", border: `1px solid ${C.border}`, borderRadius: 6, background: C.white, cursor: "pointer", fontSize: 13, color: C.textSecondary }}>📥 导出对话</button>
+            <button style={{ padding: "6px 14px", border: `1px solid ${C.border}`, borderRadius: 6, background: C.white, cursor: "pointer", fontSize: 13, color: C.textSecondary }}>⚙️</button>
+          </div>
+        </div>
+
+        {/* Messages */}
+        <div style={{ flex: 1, overflowY: "auto", padding: "24px 24px 12px" }}>
+          {/* System Message */}
+          <div style={{ textAlign: "center", marginBottom: 24 }}>
+            <span style={{ fontSize: 12, color: C.textSecondary, background: C.white, padding: "4px 16px", borderRadius: 12, boxShadow: "0 1px 2px rgba(0,0,0,0.05)" }}>今天 14:20 · 采购端对话</span>
+          </div>
+
+          {mockMessages.map(msg => (
+            <div key={msg.id} style={{ marginBottom: 20, display: "flex", flexDirection: msg.role === "user" ? "row-reverse" : "row", gap: 12 }}>
+              {/* Avatar */}
+              <div style={{ width: 36, height: 36, borderRadius: msg.role === "user" ? "50%" : 10, background: msg.role === "user" ? "#dbeafe" : `linear-gradient(135deg, ${C.primary}, ${C.primaryDark})`, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 14, color: msg.role === "user" ? C.primary : C.white, fontWeight: 700, flexShrink: 0 }}>
+                {msg.role === "user" ? "张" : "智"}
+              </div>
+              {/* Content */}
+              <div style={{ maxWidth: "70%" }}>
+                <div style={{ background: msg.role === "user" ? C.primary : C.white, color: msg.role === "user" ? C.white : C.text, padding: "12px 16px", borderRadius: msg.role === "user" ? "16px 16px 4px 16px" : "16px 16px 16px 4px", boxShadow: msg.role === "user" ? "none" : "0 1px 3px rgba(0,0,0,0.06)", fontSize: 14, lineHeight: 1.7, whiteSpace: "pre-wrap" }}>
+                  {msg.content}
+                </div>
+                {msg.role === "assistant" && (
+                  <div style={{ marginTop: 8, display: "flex", alignItems: "center", gap: 12, fontSize: 12, color: C.textSecondary }}>
+                    {msg.intent && <Badge color={C.primary}>{msg.intent}</Badge>}
+                    {msg.latency && <span>⏱ {msg.latency}</span>}
+                    {msg.knowledgeHits && <span>📚 命中 {msg.knowledgeHits} 条</span>}
+                    <span style={{ marginLeft: "auto", display: "flex", gap: 4 }}>
+                      {msg.evaluation === "accurate" ? (
+                        <span style={{ color: C.success }}>✓ 已评价：准确</span>
+                      ) : (
+                        <>
+                          <button onClick={() => handleEval(msg.id, "accurate")} style={{ border: `1px solid ${evalState[msg.id] === "accurate" ? C.success : C.border}`, borderRadius: 6, padding: "3px 10px", cursor: "pointer", background: evalState[msg.id] === "accurate" ? C.successBg : C.white, fontSize: 12, color: evalState[msg.id] === "accurate" ? C.success : C.textSecondary }}>👍 准确</button>
+                          <button onClick={() => handleEval(msg.id, "inaccurate")} style={{ border: `1px solid ${evalState[msg.id] === "inaccurate" ? C.danger : C.border}`, borderRadius: 6, padding: "3px 10px", cursor: "pointer", background: evalState[msg.id] === "inaccurate" ? C.dangerBg : C.white, fontSize: 12, color: evalState[msg.id] === "inaccurate" ? C.danger : C.textSecondary }}>👎 不准确</button>
+                        </>
+                      )}
+                    </span>
+                  </div>
+                )}
+                <div style={{ fontSize: 11, color: C.textSecondary, marginTop: 4, textAlign: msg.role === "user" ? "right" : "left" }}>{msg.time}</div>
+              </div>
+            </div>
+          ))}
+        </div>
+
+        {/* Input Area */}
+        <div style={{ padding: "16px 24px 20px", background: C.white, borderTop: `1px solid ${C.border}` }}>
+          {/* Quick Questions */}
+          <div style={{ display: "flex", gap: 8, marginBottom: 12, overflowX: "auto", paddingBottom: 4 }}>
+            {quickQuestions.map((q, i) => (
+              <button key={i} style={{ padding: "6px 14px", border: `1px solid ${C.border}`, borderRadius: 20, background: C.white, cursor: "pointer", fontSize: 13, color: C.textSecondary, whiteSpace: "nowrap", flexShrink: 0 }}>{q}</button>
+            ))}
+          </div>
+          {/* Input Box */}
+          <div style={{ display: "flex", gap: 12, alignItems: "flex-end" }}>
+            <div style={{ flex: 1, border: `1px solid ${C.border}`, borderRadius: 12, padding: "10px 16px", display: "flex", alignItems: "center", background: C.bg }}>
+              <input value={input} onChange={e => setInput(e.target.value)} placeholder="输入您的问题，例如：变压器采购需要哪些资质？" style={{ flex: 1, border: "none", outline: "none", background: "transparent", fontSize: 14, color: C.text }} />
+              <button style={{ border: "none", background: "none", cursor: "pointer", fontSize: 18, color: C.textSecondary, padding: "0 4px" }}>📎</button>
+            </div>
+            <button style={{ padding: "10px 24px", border: "none", borderRadius: 12, background: C.primary, color: C.white, cursor: "pointer", fontSize: 14, fontWeight: 600 }}>发送</button>
+          </div>
+          <div style={{ textAlign: "center", fontSize: 11, color: C.textSecondary, marginTop: 8 }}>AI 回答仅供参考，重要决策请以平台官方文件为准 · 客服热线 400-xxx-xxxx</div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ===== Page 2: Admin Dashboard =====
+function DashboardPage() {
+  return (
+    <div style={{ padding: 24, fontFamily: "-apple-system, 'Segoe UI', sans-serif" }}>
+      <div style={{ marginBottom: 24 }}>
+        <h2 style={{ margin: 0, fontSize: 20, fontWeight: 700, color: C.text }}>运营数据看板</h2>
+        <div style={{ fontSize: 13, color: C.textSecondary, marginTop: 4 }}>2026年7月1日 — 7月22日 · 全部角色</div>
+      </div>
+
+      {/* Stat Cards */}
+      <div style={{ display: "flex", gap: 16, marginBottom: 24, flexWrap: "wrap" }}>
+        <StatCard label="总问答数" value="12,847" sub="日均 584 条" icon="💬" />
+        <StatCard label="知识库命中率" value="91.3%" sub="较上月 +2.1%" color={C.success} icon="📚" />
+        <StatCard label="用户满意率" value="88.7%" sub="基于 3,240 条评价" color={C.success} icon="⭐" />
+        <StatCard label="平均响应耗时" value="1.4s" sub="P95: 3.2s" icon="⏱" />
+        <StatCard label="待处理异常" value="23" sub="其中高优先级 5 条" color={C.warning} icon="⚠" />
+      </div>
+
+      <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
+        {/* Hot Questions Table */}
+        <div style={{ flex: 2, minWidth: 500, background: C.white, borderRadius: 12, padding: 24, boxShadow: "0 1px 3px rgba(0,0,0,0.06)" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
+            <h3 style={{ margin: 0, fontSize: 16, fontWeight: 600 }}>高频问答 Top 8</h3>
+            <div style={{ display: "flex", gap: 4 }}>
+              <Tab label="全部" active />
+              <Tab label="采购端" />
+              <Tab label="供应端" />
+            </div>
+          </div>
+          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
+            <thead>
+              <tr style={{ borderBottom: `2px solid ${C.border}` }}>
+                <th style={{ textAlign: "left", padding: "8px 12px", color: C.textSecondary, fontWeight: 500 }}>#</th>
+                <th style={{ textAlign: "left", padding: "8px 12px", color: C.textSecondary, fontWeight: 500 }}>问题模式</th>
+                <th style={{ textAlign: "center", padding: "8px 12px", color: C.textSecondary, fontWeight: 500 }}>提问次数</th>
+                <th style={{ textAlign: "center", padding: "8px 12px", color: C.textSecondary, fontWeight: 500 }}>满意率</th>
+                <th style={{ textAlign: "center", padding: "8px 12px", color: C.textSecondary, fontWeight: 500 }}>意图分类</th>
+              </tr>
+            </thead>
+            <tbody>
+              {mockHotQuestions.map((item, i) => (
+                <tr key={i} style={{ borderBottom: `1px solid ${C.border}` }}>
+                  <td style={{ padding: "12px", fontWeight: 600, color: i < 3 ? C.primary : C.textSecondary }}>{i + 1}</td>
+                  <td style={{ padding: "12px", fontWeight: 500 }}>{item.q}</td>
+                  <td style={{ padding: "12px", textAlign: "center" }}>
+                    <span style={{ fontWeight: 600 }}>{item.count}</span>
+                  </td>
+                  <td style={{ padding: "12px", textAlign: "center" }}>
+                    <span style={{ color: item.satisfaction >= 90 ? C.success : item.satisfaction >= 85 ? C.warning : C.danger, fontWeight: 600 }}>{item.satisfaction}%</span>
+                  </td>
+                  <td style={{ padding: "12px", textAlign: "center" }}><Badge>{item.intent}</Badge></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+
+        {/* Right Sidebar */}
+        <div style={{ flex: 1, minWidth: 280, display: "flex", flexDirection: "column", gap: 16 }}>
+          {/* Intent Distribution */}
+          <div style={{ background: C.white, borderRadius: 12, padding: 24, boxShadow: "0 1px 3px rgba(0,0,0,0.06)" }}>
+            <h3 style={{ margin: "0 0 16px", fontSize: 16, fontWeight: 600 }}>意图分布</h3>
+            {[
+              { label: "流程操作类", pct: 32, color: C.primary },
+              { label: "规则政策类", pct: 24, color: "#7c3aed" },
+              { label: "资质要求类", pct: 18, color: "#0891b2" },
+              { label: "售后纠纷类", pct: 12, color: C.warning },
+              { label: "价格行情类", pct: 8, color: C.success },
+              { label: "平台功能类", pct: 6, color: "#ec4899" },
+            ].map((item, i) => (
+              <div key={i} style={{ marginBottom: 12 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13, marginBottom: 4 }}>
+                  <span>{item.label}</span>
+                  <span style={{ fontWeight: 600 }}>{item.pct}%</span>
+                </div>
+                <div style={{ height: 8, background: C.bg, borderRadius: 4 }}>
+                  <div style={{ height: "100%", width: `${item.pct}%`, background: item.color, borderRadius: 4, transition: "width 0.5s" }} />
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {/* Recent Anomalies */}
+          <div style={{ background: C.white, borderRadius: 12, padding: 24, boxShadow: "0 1px 3px rgba(0,0,0,0.06)" }}>
+            <h3 style={{ margin: "0 0 12px", fontSize: 16, fontWeight: 600 }}>最近异常</h3>
+            {[
+              { text: "知识库未命中：三相变压器绕组...", severity: "high", time: "10分钟前" },
+              { text: "响应超时(32s)：电力电缆敷设...", severity: "medium", time: "25分钟前" },
+              { text: "用户差评：供应商信用评级标准...", severity: "medium", time: "1小时前" },
+            ].map((item, i) => (
+              <div key={i} style={{ padding: "10px 0", borderBottom: i < 2 ? `1px solid ${C.border}` : "none", display: "flex", alignItems: "center", gap: 10 }}>
+                <div style={{ width: 8, height: 8, borderRadius: "50%", background: item.severity === "high" ? C.danger : C.warning, flexShrink: 0 }} />
+                <div style={{ flex: 1 }}>
+                  <div style={{ fontSize: 13, lineHeight: 1.4 }}>{item.text}</div>
+                  <div style={{ fontSize: 11, color: C.textSecondary, marginTop: 2 }}>{item.time}</div>
+                </div>
+              </div>
+            ))}
+            <button style={{ width: "100%", padding: "8px 0", border: "none", background: "none", cursor: "pointer", fontSize: 13, color: C.primary, marginTop: 8 }}>查看全部异常 →</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ===== Page 3: Knowledge Management =====
+function KnowledgePage() {
+  const [activeTab, setActiveTab] = useState("list");
+  const mockKPs = [
+    { id: 1, q: "如何发布采购需求？", a: "登录平台后进入「采购管理」...", l1: "采购端", l2: "流程操作", l3: "需求发布", tags: ["采购"], status: "approved", updated: "7月20日" },
+    { id: 2, q: "不同金额对应什么采购方式？", a: "50万以下：直接采购；50-200万...", l1: "采购端", l2: "规则政策", l3: "采购方式", tags: ["采购"], status: "approved", updated: "7月19日" },
+    { id: 3, q: "设备类供应商入驻需要哪些材料？", a: "需提交以下材料：1. 营业执照...", l1: "供应端", l2: "资质要求", l3: "设备入驻", tags: ["供应"], status: "approved", updated: "7月18日" },
+    { id: 4, q: "电子签章如何开通？", a: "电子签章开通流程如下...", l1: "采购端", l2: "平台功能", l3: "电子签章", tags: ["采购", "供应"], status: "pending", updated: "7月22日" },
+    { id: 5, q: "框架协议到期如何续约？", a: "框架协议到期前30天...", l1: "采购端", l2: "规则政策", l3: "框架协议", tags: ["采购"], status: "draft", updated: "7月22日" },
+  ];
+  const statusMap = { approved: { label: "已上线", color: C.success }, pending: { label: "待审核", color: C.warning }, draft: { label: "草稿", color: C.textSecondary }, rejected: { label: "已驳回", color: C.danger } };
+
+  return (
+    <div style={{ padding: 24, fontFamily: "-apple-system, 'Segoe UI', sans-serif" }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 24 }}>
+        <div>
+          <h2 style={{ margin: 0, fontSize: 20, fontWeight: 700 }}>知识库管理</h2>
+          <div style={{ fontSize: 13, color: C.textSecondary, marginTop: 4 }}>共 186 个知识点 · 已上线 152 · 待审核 8 · 草稿 26</div>
+        </div>
+        <div style={{ display: "flex", gap: 8 }}>
+          <button style={{ padding: "8px 18px", border: `1px solid ${C.border}`, borderRadius: 8, background: C.white, cursor: "pointer", fontSize: 13 }}>📤 批量导入</button>
+          <button style={{ padding: "8px 18px", border: "none", borderRadius: 8, background: C.primary, color: C.white, cursor: "pointer", fontSize: 13, fontWeight: 600 }}>+ 新增知识点</button>
+        </div>
+      </div>
+
+      {/* Filters */}
+      <div style={{ display: "flex", gap: 12, marginBottom: 20, alignItems: "center", flexWrap: "wrap" }}>
+        <select style={{ padding: "8px 12px", border: `1px solid ${C.border}`, borderRadius: 8, fontSize: 13, background: C.white }}>
+          <option>全部分类</option><option>采购端</option><option>供应端</option><option>通用</option>
+        </select>
+        <select style={{ padding: "8px 12px", border: `1px solid ${C.border}`, borderRadius: 8, fontSize: 13, background: C.white }}>
+          <option>全部状态</option><option>已上线</option><option>待审核</option><option>草稿</option><option>已驳回</option>
+        </select>
+        <select style={{ padding: "8px 12px", border: `1px solid ${C.border}`, borderRadius: 8, fontSize: 13, background: C.white }}>
+          <option>全部角色标签</option><option>采购</option><option>供应</option><option>游客</option>
+        </select>
+        <input placeholder="搜索知识点..." style={{ flex: 1, padding: "8px 14px", border: `1px solid ${C.border}`, borderRadius: 8, fontSize: 13, minWidth: 200 }} />
+      </div>
+
+      {/* Table */}
+      <div style={{ background: C.white, borderRadius: 12, overflow: "hidden", boxShadow: "0 1px 3px rgba(0,0,0,0.06)" }}>
+        <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
+          <thead>
+            <tr style={{ background: C.bg, borderBottom: `1px solid ${C.border}` }}>
+              <th style={{ textAlign: "left", padding: "12px 16px", fontWeight: 500, color: C.textSecondary }}>标准问题</th>
+              <th style={{ textAlign: "center", padding: "12px", fontWeight: 500, color: C.textSecondary, width: 100 }}>分类</th>
+              <th style={{ textAlign: "center", padding: "12px", fontWeight: 500, color: C.textSecondary, width: 120 }}>角色标签</th>
+              <th style={{ textAlign: "center", padding: "12px", fontWeight: 500, color: C.textSecondary, width: 80 }}>状态</th>
+              <th style={{ textAlign: "center", padding: "12px", fontWeight: 500, color: C.textSecondary, width: 80 }}>更新时间</th>
+              <th style={{ textAlign: "center", padding: "12px", fontWeight: 500, color: C.textSecondary, width: 140 }}>操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            {mockKPs.map(kp => (
+              <tr key={kp.id} style={{ borderBottom: `1px solid ${C.border}` }}>
+                <td style={{ padding: "14px 16px" }}>
+                  <div style={{ fontWeight: 500, marginBottom: 4 }}>{kp.q}</div>
+                  <div style={{ fontSize: 12, color: C.textSecondary, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: 400 }}>{kp.a}</div>
+                </td>
+                <td style={{ padding: 12, textAlign: "center" }}>
+                  <div style={{ fontSize: 12 }}>{kp.l2}</div>
+                  <div style={{ fontSize: 11, color: C.textSecondary }}>{kp.l3}</div>
+                </td>
+                <td style={{ padding: 12, textAlign: "center" }}>
+                  <div style={{ display: "flex", gap: 4, justifyContent: "center" }}>
+                    {kp.tags.map(t => <Badge key={t} color={t === "采购" ? C.primary : t === "供应" ? "#7c3aed" : "#6b7280"}>{t}</Badge>)}
+                  </div>
+                </td>
+                <td style={{ padding: 12, textAlign: "center" }}>
+                  <span style={{ padding: "3px 10px", borderRadius: 12, fontSize: 12, fontWeight: 500, background: statusMap[kp.status].color + "18", color: statusMap[kp.status].color }}>{statusMap[kp.status].label}</span>
+                </td>
+                <td style={{ padding: 12, textAlign: "center", fontSize: 12, color: C.textSecondary }}>{kp.updated}</td>
+                <td style={{ padding: 12, textAlign: "center" }}>
+                  <div style={{ display: "flex", gap: 4, justifyContent: "center" }}>
+                    <button style={{ padding: "4px 10px", border: `1px solid ${C.border}`, borderRadius: 6, background: C.white, cursor: "pointer", fontSize: 12 }}>编辑</button>
+                    {kp.status === "pending" && <button style={{ padding: "4px 10px", border: "none", borderRadius: 6, background: C.success, color: C.white, cursor: "pointer", fontSize: 12 }}>审核</button>}
+                    {kp.status === "draft" && <button style={{ padding: "4px 10px", border: "none", borderRadius: 6, background: C.primary, color: C.white, cursor: "pointer", fontSize: 12 }}>提交审核</button>}
+                    <button style={{ padding: "4px 10px", border: `1px solid ${C.danger}30`, borderRadius: 6, background: C.white, cursor: "pointer", fontSize: 12, color: C.danger }}>移除</button>
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+// ===== Page 4: Anomaly Management =====
+function AnomalyPage() {
+  const mockAnomalies = [
+    { id: 1, question: "三相变压器绕组温度异常报警如何处理？", reason: "知识库未命中", severity: "high", status: "open", user: "李工 / 采购部", time: "10分钟前", notes: "" },
+    { id: 2, question: "电力电缆敷设安全规范最新版本？", reason: "响应超时(32s)", severity: "medium", status: "investigating", user: "王主管 / 工程部", time: "25分钟前", notes: "正在补充安全规范类知识文档" },
+    { id: 3, question: "供应商信用评级标准是什么？", reason: "用户差评", severity: "medium", status: "open", user: "赵经理 / 采购部", time: "1小时前", notes: "" },
+    { id: 4, question: "500kV开关柜的型式试验报告要求？", reason: "意图置信度低(0.22)", severity: "high", status: "open", user: "陈工 / 技术部", time: "2小时前", notes: "" },
+    { id: 5, question: "跨省物资调拨审批流程？", reason: "知识库未命中", severity: "medium", status: "resolved", user: "刘主任 / 物流部", time: "昨天", notes: "已补充跨省调拨相关知识文档并上线" },
+  ];
+  const sevMap = { high: { label: "高", color: C.danger }, medium: { label: "中", color: C.warning }, low: { label: "低", color: C.textSecondary } };
+  const statMap = { open: { label: "待处理", color: C.danger }, investigating: { label: "处理中", color: C.warning }, resolved: { label: "已解决", color: C.success }, ignored: { label: "已忽略", color: C.textSecondary } };
+
+  return (
+    <div style={{ padding: 24, fontFamily: "-apple-system, 'Segoe UI', sans-serif" }}>
+      <h2 style={{ margin: "0 0 20px", fontSize: 20, fontWeight: 700 }}>异常问答管理</h2>
+
+      {/* Summary Cards */}
+      <div style={{ display: "flex", gap: 12, marginBottom: 20, flexWrap: "wrap" }}>
+        <div style={{ background: C.dangerBg, borderRadius: 10, padding: "14px 20px", flex: 1, minWidth: 140 }}>
+          <div style={{ fontSize: 24, fontWeight: 700, color: C.danger }}>5</div>
+          <div style={{ fontSize: 12, color: C.danger }}>高优先级待处理</div>
+        </div>
+        <div style={{ background: C.warningBg, borderRadius: 10, padding: "14px 20px", flex: 1, minWidth: 140 }}>
+          <div style={{ fontSize: 24, fontWeight: 700, color: C.warning }}>12</div>
+          <div style={{ fontSize: 12, color: C.warning }}>中优先级待处理</div>
+        </div>
+        <div style={{ background: C.successBg, borderRadius: 10, padding: "14px 20px", flex: 1, minWidth: 140 }}>
+          <div style={{ fontSize: 24, fontWeight: 700, color: C.success }}>156</div>
+          <div style={{ fontSize: 12, color: C.success }}>本月已解决</div>
+        </div>
+        <div style={{ background: C.bg, borderRadius: 10, padding: "14px 20px", flex: 1, minWidth: 140 }}>
+          <div style={{ fontSize: 24, fontWeight: 700, color: C.text }}>8.2h</div>
+          <div style={{ fontSize: 12, color: C.textSecondary }}>平均解决时长</div>
+        </div>
+      </div>
+
+      {/* Anomaly List */}
+      <div style={{ background: C.white, borderRadius: 12, overflow: "hidden", boxShadow: "0 1px 3px rgba(0,0,0,0.06)" }}>
+        {mockAnomalies.map((a, i) => (
+          <div key={a.id} style={{ padding: "16px 20px", borderBottom: i < mockAnomalies.length - 1 ? `1px solid ${C.border}` : "none", display: "flex", gap: 16, alignItems: "flex-start" }}>
+            <div style={{ width: 10, height: 10, borderRadius: "50%", background: sevMap[a.severity].color, marginTop: 6, flexShrink: 0 }} />
+            <div style={{ flex: 1 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6 }}>
+                <span style={{ fontSize: 14, fontWeight: 500 }}>「{a.question}」</span>
+                <span style={{ padding: "2px 8px", borderRadius: 10, fontSize: 11, background: sevMap[a.severity].color + "18", color: sevMap[a.severity].color }}>{sevMap[a.severity].label}优</span>
+                <span style={{ padding: "2px 8px", borderRadius: 10, fontSize: 11, background: statMap[a.status].color + "18", color: statMap[a.status].color }}>{statMap[a.status].label}</span>
+              </div>
+              <div style={{ fontSize: 12, color: C.textSecondary }}>
+                异常原因：{a.reason} · 提问用户：{a.user} · {a.time}
+              </div>
+              {a.notes && <div style={{ fontSize: 12, color: C.primary, marginTop: 4, background: C.primaryLight, padding: "4px 10px", borderRadius: 6, display: "inline-block" }}>📝 {a.notes}</div>}
+            </div>
+            {a.status !== "resolved" && (
+              <div style={{ display: "flex", gap: 6, flexShrink: 0 }}>
+                <button style={{ padding: "5px 12px", border: `1px solid ${C.border}`, borderRadius: 6, background: C.white, cursor: "pointer", fontSize: 12 }}>跟进备注</button>
+                <button style={{ padding: "5px 12px", border: "none", borderRadius: 6, background: C.success, color: C.white, cursor: "pointer", fontSize: 12 }}>标记解决</button>
+              </div>
+            )}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// ===== Main App with Navigation =====
+export default function App() {
+  const [page, setPage] = useState("chat");
+  const pages = {
+    chat: { label: "用户端 · 对话界面", component: <ChatPage /> },
+    dashboard: { label: "运营端 · 数据看板", component: <DashboardPage /> },
+    knowledge: { label: "运营端 · 知识库管理", component: <KnowledgePage /> },
+    anomaly: { label: "运营端 · 异常管理", component: <AnomalyPage /> },
+  };
+
+  return (
+    <div style={{ height: "100vh", display: "flex", flexDirection: "column", fontFamily: "-apple-system, 'Segoe UI', sans-serif" }}>
+      {/* Top Navigation */}
+      <div style={{ background: "#0f172a", padding: "0 24px", display: "flex", alignItems: "center", height: 48, gap: 4, flexShrink: 0 }}>
+        <div style={{ color: C.white, fontWeight: 700, fontSize: 14, marginRight: 24 }}>智能采购助手 · 前端原型</div>
+        {Object.entries(pages).map(([key, p]) => (
+          <button key={key} onClick={() => setPage(key)} style={{ padding: "8px 16px", border: "none", borderRadius: 6, cursor: "pointer", fontSize: 13, fontWeight: page === key ? 600 : 400, background: page === key ? C.primary : "transparent", color: page === key ? C.white : "#94a3b8", transition: "all 0.2s" }}>{p.label}</button>
+        ))}
+        <div style={{ marginLeft: "auto", color: "#64748b", fontSize: 12 }}>方案2 · 模仿京言AI导购技术路线</div>
+      </div>
+      {/* Page Content */}
+      <div style={{ flex: 1, overflow: "auto", background: page === "chat" ? C.bg : C.bg }}>
+        {pages[page].component}
+      </div>
+    </div>
+  );
+}
